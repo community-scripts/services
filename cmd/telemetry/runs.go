@@ -56,7 +56,7 @@ func runColumns(full, traces bool) []string {
 		"anyIf(os_version, os_version != '') AS r_osver",
 		"anyIf(pve_version, pve_version != '') AS r_pve",
 		"toString(anyIf(" + platformExpr + ", " + platformExpr + " != '')) AS r_platform",
-		"anyIf(repo_source, repo_source != '') AS r_source",
+		"anyIf(" + repoSourceExpr + ", " + repoSourceExpr + " != '') AS r_source",
 		"anyIf(repo_slug, repo_slug != '') AS r_slug",
 		"max(core_count) AS r_cores",
 		"max(ram_size) AS r_ram",
