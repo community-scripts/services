@@ -90,6 +90,9 @@ type Config struct {
 
 	// TracePassword lets a reader see the failure text and nothing else; it is meant to be handed to contributors.
 	TracePassword string
+
+	// WebsiteURL serves /api/script-detail, the resources each script asks for.
+	WebsiteURL string
 }
 
 // TelemetryIn matches payload from api.func (bash client)
@@ -1611,6 +1614,7 @@ func main() {
 		AdminPassword: env("ADMIN_PASSWORD", ""),
 		AdminToken:    env("TELEMETRY_ADMIN_TOKEN", ""),
 		TracePassword: env("TELEMETRY_TRACE_PASSWORD", ""),
+		WebsiteURL:    env("WEBSITE_URL", "https://community-scripts.org"),
 	}
 
 	// Debug: log whether critical env vars are set (not the values!)
@@ -1938,6 +1942,18 @@ func main() {
 		f.Traces = traces(r)
 		serveCachedJSON(w, r, cache, cfg.CacheEnabled, f.cacheKey("scriptdetail"), dashboardTTL(f.Days), errorsTimeout(f.Days),
 			func(ctx context.Context) (*ScriptDetailData, error) { return ch.FetchScriptDetail(ctx, f) })
+	})
+
+	mux.HandleFunc("/api/script-resources", func(w http.ResponseWriter, r *http.Request) {
+		slug := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("app")))
+		if !scriptSlugPattern.MatchString(slug) {
+			http.Error(w, "invalid app parameter", http.StatusBadRequest)
+			return
+		}
+		serveCachedJSON(w, r, cache, cfg.CacheEnabled, "scriptres:"+slug, time.Hour, 15*time.Second,
+			func(ctx context.Context) (*ScriptResources, error) {
+				return fetchScriptResources(ctx, cfg.WebsiteURL, slug)
+			})
 	})
 
 	mux.HandleFunc("/api/errors", func(w http.ResponseWriter, r *http.Request) {
