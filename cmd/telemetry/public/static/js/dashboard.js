@@ -252,6 +252,32 @@
     stage: { name: 'Last stage', key: function (r) { return r.last_stage || 'unknown'; }, label: function (k) { return esc(R.stageName(k)); } },
   };
 
+  const METHODS = { advanced: 'Advanced', generated: 'Generated', 'mydefaults-global': 'My defaults', appdefaults: 'App defaults', unattended: 'Unattended' };
+  function methodName(m) { return METHODS[m] || m; }
+
+  // What the script asks for on the run's OS; scripts with an Alpine variant list two.
+  function wanted(m, r) {
+    const list = (m && m.res) || [];
+    const os = (r.os_type || '').toLowerCase();
+    return list.filter(function (x) { return x.os && x.os === os; })[0] || list.filter(function (x) { return x.type === 'default'; })[0] || list[0] || null;
+  }
+  function askText(w) {
+    return [w.cpu ? w.cpu + (w.cpu === 1 ? ' core' : ' cores') : '', w.ram ? R.resources({ ram_size: w.ram }) : '', w.hdd ? w.hdd + ' GB disk' : ''].filter(Boolean).join(', ');
+  }
+  function shortfall(m, r) {
+    const w = wanted(m, r);
+    if (!w) return '';
+    return (r.core_count && w.cpu && r.core_count < w.cpu) || (r.ram_size && w.ram && r.ram_size < w.ram) || (r.disk_size && w.hdd && r.disk_size < w.hdd)
+      ? askText(w) : '';
+  }
+  function setupCell(m, r) {
+    const short = shortfall(m, r);
+    const custom = r.method && r.method !== 'default' ? methodName(r.method) : '';
+    if (!short && !custom) return '<span class="muted">' + (r.method ? 'Default' : '') + '</span>';
+    return (short ? '<span class="chip chip-failed" title="' + esc(R.resources(r) + '; the script asks for ' + short) + '">Under-provisioned</span>' : '') +
+      (custom ? '<span class="chip chip-running" title="' + esc('Set up with ' + custom.toLowerCase() + ' settings') + '">' + esc(custom) + '</span>' : '');
+  }
+
   function majority(list, key) {
     let total = 0;
     let best = null;
@@ -261,11 +287,13 @@
 
   // Says what the runs have in common. The usual OS and host version are left out:
   // most runs share them, so they explain nothing.
-  function insights(runs) {
+  function insights(runs, m) {
     if (runs.length < 2) return '';
     const usualOS = dash ? majority(dash.os_distribution, 'os') : '';
     const usualHost = dash ? majority(dash.pve_versions, 'version') : '';
     const dims = [
+      [function (r) { return shortfall(m, r); }, function (v) { return 'with less than the script asks for (' + v + ')'; }],
+      [function (r) { return r.method && r.method !== 'default' ? 'custom' : ''; }, function () { return 'with settings other than the defaults'; }],
       [function (r) { return r.cpu_model ? [r.cpu_model, r.gpu_model, r.ram_speed, r.pve_version, r.kernel_version].join('|') : ''; },
         function (v, all) { return 'on one host setup (' + v.split('|')[0] + ')' + (all ? ', which usually means a single host retrying' : ''); }],
       [function (r) { return r.os_type && r.os_type !== usualOS ? R.osName(r) : ''; }, function (v) { return 'on ' + v; }],
@@ -305,7 +333,8 @@
       ['Function', r.failed_function ? '<code>' + esc(r.failed_function) + '</code>' : ''],
       ['Command', cmd],
       ['Exit code', r.exit_code ? esc(r.exit_code + ': ' + (r.exit_description || '')) : ''],
-      ['Resources', esc(R.resources(r))],
+      ['Resources', esc(R.resources(r) + (shortfall(m, r) ? ' (the script asks for ' + shortfall(m, r) + ')' : ''))],
+      ['Settings', esc(r.method ? r.method === 'default' ? 'Default' : methodName(r.method) : '')],
       ['Host', esc([R.hostName(r), r.kernel_version].filter(Boolean).join(', '))],
       ['Repository', esc(r.repo_slug || r.repo_source || '')],
     ].filter(function (f) { return f[1]; });
@@ -314,6 +343,7 @@
       (m.showApp ? '<span class="run-app">' + esc(r.nsapp || 'unknown') + ' ' + R.typeBadge(r.type) + '</span>' : '') +
       '<span>' + (r.exit_code ? exitChip(r.exit_code) : '') + '</span>' +
       '<span class="run-what" title="' + esc(R.headline(r)) + '">' + esc(R.headline(r) || (r.status === 'unknown' ? 'Stopped reporting after ' + R.stageName(r.last_stage || 'installing').toLowerCase() : '')) + '</span>' +
+      '<span class="run-setup">' + setupCell(m, r) + '</span>' +
       '<span class="nowrap">' + (esc(R.osName(r)) || '<span class="muted">unknown</span>') + '</span>' +
       '<span class="run-host">' + (esc(r.cpu_model) || '<span class="muted">unknown</span>') + '</span>' +
       '<span class="num nowrap">' + esc(R.duration(r.duration)) + '</span></summary>' +
@@ -364,7 +394,7 @@
 
     let html = m.total > m.runs.length
       ? '<p class="fv-note">These are the newest ' + m.runs.length + ' of ' + R.num(m.total) + ' ' + m.what + '. Groups and patterns count only these.</p>' : '';
-    html += insights(m.runs);
+    html += insights(m.runs, m);
     html += '<div class="fv-groupbar"><span>Group by</span><div class="seg">' + m.groups.map(function (k) {
       return '<button type="button" data-' + p + 'group="' + k + '" aria-pressed="' + (k === m.group) + '">' + GROUPS[k].name + '</button>';
     }).join('') + '</div><span class="muted">Select a group to filter the runs below.</span></div>';
@@ -385,7 +415,7 @@
     });
     html += '<h4 class="fv-h">' + m.what.charAt(0).toUpperCase() + m.what.slice(1) + ' <span class="count">' + n + '</span></h4>' +
       '<div class="runs' + (m.showApp ? ' with-app' : '') + '"><div class="runs-head"><span>Started</span>' + (m.showApp ? '<span>App</span>' : '') +
-      '<span>Exit</span><span>What happened</span><span>OS</span><span>CPU</span><span class="num">Duration</span></div>' + rows + '</div>';
+      '<span>Exit</span><span>What happened</span><span>Setup</span><span>OS</span><span>CPU</span><span class="num">Duration</span></div>' + rows + '</div>';
     if (n > 50) html += '<p class="muted fv-more">The list shows the newest 50. Select a group to narrow it.</p>';
     return html + hostsFold(m.pick == null ? m.runs : m.runs.filter(function (r) { return g.key(r) === m.pick; }));
   }
@@ -404,9 +434,12 @@
         (a && R.unlocked() ? '<button type="button" class="btn" data-issue="pane">Create issue</button>' : '') + '</div></header>';
       if (a) {
         const finished = a.success + a.failed;
+        const short = pane.res && pane.res.length ? pane.runs.filter(function (r) { return shortfall(pane, r); }).length : -1;
+        const custom = pane.runs.filter(function (r) { return r.method && r.method !== 'default'; }).length;
         html += '<dl class="fv-stats">' + stat('Finished', R.num(finished)) + stat('Failed', R.num(a.failed), 'bad') +
           stat('Failure rate', R.pct(a.failure_rate), finished >= triage.minRuns ? sevClass(a.failure_rate) : '') + stat('Aborted', R.num(a.aborted), 'abort') +
-          stat('Failed setups', R.num(a.setups_failed)) + '</dl>' +
+          stat('Failed setups', R.num(a.setups_failed)) +
+          (short >= 0 ? stat('Under-provisioned', R.num(short), short ? 'bad' : '') : '') + stat('Custom settings', R.num(custom), custom ? 'warn' : '') + '</dl>' +
           '<p class="fv-text">Last failure ' + seen(a.last_failure) + ', last success ' + seen(a.last_success) + '.</p>';
       }
       const done = (pane.recent || []).filter(function (r) { return r.status === 'success' || r.status === 'failed'; }).reverse();
@@ -486,12 +519,14 @@
     if (sel.kind === 'app') {
       q.set('limit', '60');
       jobs.push(R.getJSON('/api/records?' + q.toString()).catch(function () { return null; }));
+      jobs.push(R.getJSON('/api/script-resources?app=' + encodeURIComponent(sel.id)).catch(function () { return null; }));
     }
     try {
       const res = await Promise.all(jobs);
       mine.runs = res[0].records || [];
       mine.total = res[0].total || mine.runs.length;
       mine.recent = res[1] ? res[1].records || [] : [];
+      mine.res = res[2] ? res[2].methods || [] : [];
     } catch (e) {
       mine.error = e.message;
     }

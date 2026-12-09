@@ -35,6 +35,7 @@ function api(url, dir) {
     case '/api/scripts': return fixture('scripts.json', dir);
     case '/api/script-detail': return q.get('app') === 'immich' ? fixture('script-detail.json', dir) : null;
     case '/api/exit-codes': return {};
+    case '/api/script-resources': return q.get('app') === 'immich' ? { methods: [{ type: 'default', os: 'debian', version: '13', cpu: 4, ram: 8192, hdd: 20 }] } : { methods: [] };
     case '/api/records': {
       let recs = fixture('records.json', dir).records.filter((r) =>
         (!q.get('status') || r.status === q.get('status')) &&
@@ -201,7 +202,8 @@ async function dashboard() {
   expect(apps.indexOf('data-id="immich"') < apps.indexOf('data-id="docker"'), 'the app list is not ranked by failure rate');
   let pane = p.el('triagePane').innerHTML;
   for (const s of ['immich', 'Failure rate', 'Failed setups', 'finished runs', 'Common denominators', 'during configuring', 'npm ERR! code ENOSPC',
-    '$STD apt-get install -y libvips-dev', 'Intel N100', 'Host setups', '/error-analysis?', 'Open run']) {
+    '$STD apt-get install -y libvips-dev', 'Intel N100', 'Host setups', '/error-analysis?', 'Open run', '<span>Setup</span>', 'Under-provisioned',
+    'with less than the script asks for (4 cores, 8 GB RAM, 20 GB disk)', 'the script asks for 4 cores, 8 GB RAM, 20 GB disk']) {
     expect(pane.includes(s), 'the app pane lacks ' + JSON.stringify(s));
   }
   p.click(p.target('[data-ppick]', { 'data-ppick': '0' }));
