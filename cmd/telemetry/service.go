@@ -260,6 +260,7 @@ type TelemetryStatusUpdate struct {
 var allowedRepoSource = map[string]bool{
 	"ProxmoxVE":  true,
 	"DevScripts": true,
+	"Incus":      true,
 	"external":   true,
 }
 
@@ -1391,13 +1392,15 @@ func validate(in *TelemetryIn) error {
 		}
 	}
 
-	// Safety net: derive repo_source from repo_slug when the routing field is
-	// missing, so older/partial clients still land in the right bucket.
-	if in.RepoSource == "" && in.RepoSlug != "" {
-		switch {
-		case strings.HasSuffix(in.RepoSlug, "/ProxmoxVE"):
+	// The slug names the repository; engines report community-scripts/Incus as
+	// external, and a fork named */ProxmoxVE must not count as ours.
+	if in.RepoSlug != "" {
+		switch strings.ToLower(in.RepoSlug) {
+		case "community-scripts/proxmoxve":
 			in.RepoSource = "ProxmoxVE"
-		case strings.HasSuffix(in.RepoSlug, "/DevScripts"), strings.HasSuffix(in.RepoSlug, "/"+legacyDevSource):
+		case "community-scripts/incus":
+			in.RepoSource = "Incus"
+		case "community-scripts/devscripts", "community-scripts/proxmoxved":
 			in.RepoSource = "DevScripts"
 		default:
 			in.RepoSource = "external"
@@ -1500,7 +1503,7 @@ func validate(in *TelemetryIn) error {
 
 	// Validate repo_source: must be a known value or empty
 	if in.RepoSource != "" && !allowedRepoSource[in.RepoSource] {
-		return fmt.Errorf("rejected repo_source '%s' (must be 'ProxmoxVE', 'DevScripts', or 'external')", in.RepoSource)
+		return fmt.Errorf("rejected repo_source '%s' (must be 'ProxmoxVE', 'DevScripts', 'Incus', or 'external')", in.RepoSource)
 	}
 
 	return nil

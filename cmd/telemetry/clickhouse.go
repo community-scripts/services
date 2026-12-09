@@ -486,8 +486,13 @@ func chSinceTime(days int) time.Time {
 // DevScripts also matches the rows it wrote as ProxmoxVED before the rename.
 //
 // An empty repoSource means "all" (no predicate). Other values match exactly.
+// repoSourceExpr files a row by the repository its slug names. Engines report
+// community-scripts/Incus as external, and a fork named */ProxmoxVE used to
+// pass the suffix match on intake; rows without a slug keep what they stored.
+const repoSourceExpr = `multiIf(lower(repo_slug) = 'community-scripts/proxmoxve', 'ProxmoxVE', lower(repo_slug) = 'community-scripts/incus', 'Incus', lower(repo_slug) IN ('community-scripts/devscripts', 'community-scripts/proxmoxved'), 'DevScripts', repo_slug != '', 'external', repo_source)`
+
 func repoSourcePred(repoSource string) (string, []interface{}) {
-	return repoSourcePredCol("repo_source", repoSource)
+	return repoSourcePredCol(repoSourceExpr, repoSource)
 }
 
 func repoSourcePredCol(col, repoSource string) (string, []interface{}) {
