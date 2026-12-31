@@ -561,6 +561,7 @@ func (ch *CHClient) FetchErrorAnalysisData(ctx context.Context, f RunFilter) (*E
 			App: a.App, Type: a.Type, TotalCount: a.Runs, FailedCount: a.Failed, AbortedCount: a.Aborted,
 			FailureRate: a.FailureRate, TopExitCode: a.TopExitCode, TopError: last.Error,
 			TopMessage: msg, TopCategory: a.TopCategory,
+			OriginSplit: a.OriginSplit, EnvironmentHeavy: a.EnvironmentHeavy,
 		})
 	}
 	return data, nil

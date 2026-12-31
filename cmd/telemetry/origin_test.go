@@ -54,6 +54,11 @@ func TestErrorAnalysisSplitsByOrigin(t *testing.T) {
 			t.Errorf("immich %+v", a.OriginSplit)
 		}
 	}
+	for _, a := range data.AppErrors {
+		if a.App == "immich" && a.FailedEnvironment != 1 {
+			t.Errorf("immich in app_errors %+v", a.OriginSplit)
+		}
+	}
 	for _, r := range data.RecentErrors {
 		if want := map[bool]string{true: originEnvironment, false: originScript}[r.ExecutionID == "immich-0"]; r.ErrorOrigin != want {
 			t.Errorf("%s: origin %q, want %q", r.ExecutionID, r.ErrorOrigin, want)

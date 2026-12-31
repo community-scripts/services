@@ -214,6 +214,8 @@ type AppErrorDetail struct {
 	TopError     string  `json:"top_error"`
 	TopMessage   string  `json:"top_message,omitempty"`
 	TopCategory  string  `json:"top_category"`
+	OriginSplit
+	EnvironmentHeavy bool `json:"environment_heavy,omitempty"`
 }
 
 type ErrorRecord struct {
