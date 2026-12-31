@@ -135,7 +135,7 @@
     $('cards').innerHTML =
       card('Runs', R.num(s.runs), R.num(d.total_all_time) + ' all time, ' + R.num(s.in_progress) + ' still running') +
       card('Success rate', finished ? R.pct(s.success_rate) : 'No data', R.num(s.success) + ' of ' + R.num(finished) + ' finished runs', 'ok') +
-      card('Failed', R.num(s.failed), finished ? R.pct(s.failure_rate) + ' of finished runs' : 'no finished runs', 'bad', s.failed ? 'failed' : '') +
+      card('Failed', R.num(s.failed), finished ? R.pct(s.failure_rate) + ' of finished runs, ' + R.pct(s.script_failure_rate) + ' by the scripts' : 'no finished runs', 'bad', s.failed ? 'failed' : '') +
       card('Aborted', R.num(s.aborted), 'cancelled or declined', 'abort', s.aborted ? 'aborted' : '') +
       card('No result', R.num(s.no_result), 'stopped reporting before a result', 'silent', s.no_result ? 'unknown' : '') +
       '<div class="card popular"><div class="card-label">Most popular</div>' +
@@ -191,7 +191,7 @@
             (finished >= triage.minRuns ? '' : ' title="Fewer than ' + triage.minRuns + ' finished runs, so the rate is not graded"') + '>' + R.pct(a.failure_rate) + '</span>';
         return '<button type="button" class="tri-item' + (on ? ' is-on' : '') + '" role="option" aria-selected="' + on + '" data-pick="app" data-id="' + esc(a.app) + '">' +
           '<span class="tri-top"><span class="tri-name">' + esc(a.app) + '</span>' + R.typeBadge(a.type) + '<span class="tri-figure">' + figure + '</span></span>' +
-          '<span class="tri-sub"><span>' + R.num(a.failed) + ' of ' + R.num(finished) + ' finished runs failed</span>' + nowChip(a) + '</span>' +
+          '<span class="tri-sub"><span>' + R.num(a.failed) + ' of ' + R.num(finished) + ' finished runs failed</span>' + nowChip(a) + R.envHeavyChip(a) + '</span>' +
           (a.top_cause_message ? '<span class="tri-cause' + (a.top_cause_kind === 'command' ? ' is-code' : '') + '">' + esc(a.top_cause_message) + '</span>' : '') + '</button>';
       }).join('') || '<p class="empty">' + (triage.apps.length ? 'No app matches.' : 'No failed runs in this period.') + '</p>';
     } else {
@@ -333,6 +333,7 @@
       ['Function', r.failed_function ? '<code>' + esc(r.failed_function) + '</code>' : ''],
       ['Command', cmd],
       ['Exit code', r.exit_code ? esc(r.exit_code + ': ' + (r.exit_description || '')) : ''],
+      ['Origin', esc(R.originName(r.error_origin))],
       ['Resources', esc(R.resources(r) + (shortfall(m, r) ? ' (the script asks for ' + shortfall(m, r) + ')' : ''))],
       ['Settings', esc(r.method ? r.method === 'default' ? 'Default' : methodName(r.method) : '')],
       ['Host', esc([R.hostName(r), r.kernel_version].filter(Boolean).join(', '))],

@@ -67,7 +67,7 @@ func fullFilter() RunFilter {
 	return RunFilter{
 		Days: 7, RepoSource: "external", RepoSlug: "me/fork", Platform: "incus", Type: "lxc",
 		App: "docker", Search: "dock", OS: "debian", Status: "installing", ExitCode: &code,
-		Category: "apt", Message: "E: boom", Cause: "E: boom", ExecutionID: "e1", RandomID: "r1", Traces: true,
+		Category: "apt", Origin: originEnvironment, Message: "E: boom", Cause: "E: boom", ExecutionID: "e1", RandomID: "r1", Traces: true,
 	}
 }
 

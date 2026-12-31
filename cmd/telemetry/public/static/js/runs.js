@@ -74,6 +74,16 @@
   }
 
   // What went wrong, never the raw "exit_code=N |" header.
+  const ORIGINS = { environment: 'Environment: the host or its network', input: 'Input: a missing or refused setting', script: 'Script or upstream' };
+  function originName(o) { return ORIGINS[o] || ''; }
+  function originChip(o) {
+    return o === 'environment' || o === 'input' ? '<span class="chip chip-noresult" title="' + esc(ORIGINS[o]) + '">' + (o === 'input' ? 'Input' : 'Environment') + '</span>' : '';
+  }
+  function envHeavyChip(a) {
+    return a.environment_heavy
+      ? '<span class="chip chip-running" title="' + esc(num(a.failed_environment) + ' environment failures, at least three times the rate of the other apps. The script may have a part in it.') + '">Many environment failures</span>' : '';
+  }
+
   function headline(rec) {
     if (rec.error_message) return rec.error_message;
     if (rec.status === 'failed' || rec.status === 'aborted') {
@@ -206,6 +216,7 @@
         ['Command', cmd, true],
         ['Exit code', rec.exit_code ? rec.exit_code + ': ' + (rec.exit_description || '') : ''],
         ['Category', rec.error_category || ''],
+        ['Origin', originName(rec.error_origin)],
       ]);
       if (trace) {
         html += '<details class="trace" open><summary>Trace, ' + lines + (lines === 1 ? ' line' : ' lines') + '</summary><pre>' + esc(trace) + '</pre></details>';
@@ -562,6 +573,7 @@
     hostName: hostName, setupName: setupName, stageTimeline: stageTimeline, recordDialogHTML: recordDialogHTML,
     runMarkdown: runMarkdown, causeMarkdown: causeMarkdown, mdCell: mdCell, columnsSVG: columnsSVG, copyText: copyText,
     download: download, getJSON: getJSON, openRecord: openRecord, closeRecord: closeRecord, initChrome: initChrome,
+    originName: originName, originChip: originChip, envHeavyChip: envHeavyChip,
     unlockForm: unlockForm, onUnlock: onUnlock, unlocked: unlocked, openIssue: openIssue,
     current: function () { return current; },
   };

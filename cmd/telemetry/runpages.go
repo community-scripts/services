@@ -255,6 +255,7 @@ func (ch *CHClient) FetchScriptStats(ctx context.Context, f RunFilter, knownScri
 			Total: a.Runs, Success: a.Success, Failed: a.Failed, Aborted: a.Aborted,
 			Installing: a.InProgress, NoResult: a.NoResult, FailureRate: a.FailureRate,
 			SetupsFailed: a.SetupsFailed, FailingNow: a.FailingNow, LastSuccess: a.LastSuccess,
+			OriginSplit: a.OriginSplit, EnvironmentHeavy: a.EnvironmentHeavy,
 			LastFailure: a.LastFailure, LastFailureID: a.LastFailureID,
 			LastFailureCause: causeByID[a.LastFailureID],
 		}
@@ -325,7 +326,8 @@ func (ch *CHClient) FetchScriptDetail(ctx context.Context, f RunFilter) (*Script
 		Total: s.Runs, Success: s.Success, Failed: s.Failed, Aborted: s.Aborted,
 		NoResult: s.NoResult, InProgress: s.InProgress,
 		SuccessRate: s.SuccessRate, FailureRate: s.FailureRate, AvgDuration: s.AvgDuration,
-		Causes: causes, Recent: recent,
+		OriginSplit: s.OriginSplit,
+		Causes:      causes, Recent: recent,
 		Breakdown: map[string][]BreakdownRow{"platform": b.top("platform", 0), "os": b.top("os", 8)},
 	}
 	if data.Causes == nil {
@@ -524,7 +526,7 @@ func (ch *CHClient) FetchErrorAnalysisData(ctx context.Context, f RunFilter) (*E
 	for _, r := range recent {
 		data.RecentErrors = append(data.RecentErrors, ErrorRecord{
 			NSAPP: r.NSAPP, Type: r.Type, Status: r.Status, ExitCode: r.ExitCode, Error: r.Error,
-			ErrorCategory: r.ErrorCategory, OsType: r.OsType, OsVersion: r.OsVersion, PveVer: r.PveVer,
+			ErrorCategory: r.ErrorCategory, ErrorOrigin: r.ErrorOrigin, OsType: r.OsType, OsVersion: r.OsVersion, PveVer: r.PveVer,
 			Platform: r.Platform, ExecutionID: runKeyOf(r), InstallDuration: r.Duration, Created: r.Created,
 			ErrorMessage: r.ErrorMessage, ErrorStep: r.ErrorStep, ErrorPhase: r.ErrorPhase,
 			FailedFunction: r.FailedFunction,
@@ -559,6 +561,7 @@ func (ch *CHClient) FetchErrorAnalysisData(ctx context.Context, f RunFilter) (*E
 			App: a.App, Type: a.Type, TotalCount: a.Runs, FailedCount: a.Failed, AbortedCount: a.Aborted,
 			FailureRate: a.FailureRate, TopExitCode: a.TopExitCode, TopError: last.Error,
 			TopMessage: msg, TopCategory: a.TopCategory,
+			OriginSplit: a.OriginSplit, EnvironmentHeavy: a.EnvironmentHeavy,
 		})
 	}
 	return data, nil

@@ -281,6 +281,9 @@ func (ch *CHClient) migrate() {
 		`ALTER TABLE telemetry_db.telemetry ADD COLUMN IF NOT EXISTS error_phase LowCardinality(String)`,
 		`ALTER TABLE telemetry_db.telemetry ADD COLUMN IF NOT EXISTS failed_function String`,
 		`ALTER TABLE telemetry_db.telemetry ADD COLUMN IF NOT EXISTS migrated_from LowCardinality(String)`,
+
+		// Only what the engine sent; rows without it are derived at query time (see originRowSQL).
+		`ALTER TABLE telemetry_db.telemetry ADD COLUMN IF NOT EXISTS error_origin LowCardinality(String)`,
 	}
 	for _, s := range alters {
 		if _, err := ch.db.ExecContext(ctx, s); err != nil {
@@ -403,7 +406,7 @@ func (ch *CHClient) InsertTelemetry(ctx context.Context, p TelemetryOut) error {
 		ram_speed, install_duration, has_arm, platform,
 		payload_version, arch, failed_command, failed_line,
 		kernel_version, app_version,
-		error_message, error_step, error_phase, failed_function
+		error_message, error_step, error_phase, failed_function, error_origin
 	) VALUES (
 		?, ?, ?, ?, ?, now64(3),
 		?, ?, ?, ?,
@@ -415,7 +418,7 @@ func (ch *CHClient) InsertTelemetry(ctx context.Context, p TelemetryOut) error {
 		?, ?, ?, ?,
 		?, ?, ?, ?,
 		?, ?,
-		?, ?, ?, ?
+		?, ?, ?, ?, ?
 	)`
 	_, err := ch.db.ExecContext(ctx, q,
 		generateRecordID(), p.NSAPP, p.Type, p.Status, p.Method,
@@ -428,7 +431,7 @@ func (ch *CHClient) InsertTelemetry(ctx context.Context, p TelemetryOut) error {
 		p.RAMSpeed, uint32(p.InstallDuration), boolToUint8(p.HasArm), p.Platform,
 		uint16(p.PayloadVersion), p.Arch, p.FailedCommand, uint32(p.FailedLine),
 		p.KernelVersion, p.AppVersion,
-		p.ErrorMessage, p.ErrorStep, p.ErrorPhase, p.FailedFunction,
+		p.ErrorMessage, p.ErrorStep, p.ErrorPhase, p.FailedFunction, p.ErrorOrigin,
 	)
 	return err
 }
@@ -574,7 +577,7 @@ func scanRecords(rows *sql.Rows) []TelemetryRecord {
 			&r.RAMSpeed, &installDur, &hasArm,
 			&payloadVersion, &r.Arch, &r.FailedCommand, &failedLine,
 			&r.KernelVersion, &r.AppVersion,
-			&r.ErrorMessage, &r.ErrorStep, &r.ErrorPhase, &r.FailedFunction, &r.MigratedFrom,
+			&r.ErrorMessage, &r.ErrorStep, &r.ErrorPhase, &r.FailedFunction, &r.MigratedFrom, &r.ErrorOrigin,
 			&r.Platform,
 			&r.Created,
 		)
@@ -610,7 +613,7 @@ const recordSelectCols = `nsapp, type, status, method,
 	ram_speed, install_duration, has_arm,
 	payload_version, arch, failed_command, failed_line,
 	kernel_version, app_version,
-	error_message, error_step, error_phase, failed_function, migrated_from,
+	error_message, error_step, error_phase, failed_function, migrated_from, error_origin,
 	` + platformExpr + ` AS platform_resolved,
 	toString(created)`
 

@@ -44,6 +44,7 @@ func parseRunFilter(q url.Values, defaultDays, maxDays int, defaultType string) 
 		Search:      cleanParam(q, "search"),
 		OS:          cleanParam(q, "os"),
 		Category:    cleanParam(q, "category"),
+		Origin:      strings.ToLower(cleanParam(q, "origin")),
 		Message:     cleanParam(q, "message"),
 		Cause:       cleanParam(q, "cause"),
 		ExecutionID: cleanParam(q, "execution_id"),
@@ -71,6 +72,9 @@ func parseRunFilter(q url.Values, defaultDays, maxDays int, defaultType string) 
 	f.Status = strings.ToLower(cleanParam(q, "status"))
 	if f.Status != "" && !allowedRunStatus[f.Status] {
 		return f, fmt.Errorf("unknown status %q: use success, failed, aborted, unknown or in_progress", f.Status)
+	}
+	if f.Origin != "" && !allowedErrorOrigin[f.Origin] {
+		return f, fmt.Errorf("unknown origin %q: use environment, input or script", f.Origin)
 	}
 	if s := cleanParam(q, "exit_code"); s != "" {
 		n, err := strconv.Atoi(s)

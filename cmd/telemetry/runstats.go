@@ -22,8 +22,9 @@ type BreakdownRow struct {
 	FailureRate float64 `json:"failure_rate"`
 	FailedApps  int     `json:"failed_apps,omitempty"`
 	TopApps     string  `json:"top_failed_apps,omitempty"`
-	durSum      int64
-	durN        int64
+	OriginSplit
+	durSum int64
+	durN   int64
 }
 
 func failureRate(success, failed int) float64 {
@@ -31,6 +32,20 @@ func failureRate(success, failed int) float64 {
 		return 0
 	}
 	return float64(failed) / float64(success+failed) * 100
+}
+
+// OriginSplit divides the failed runs by whose failure they were. The script's
+// rate leaves the other two out of the finished runs as well.
+type OriginSplit struct {
+	FailedEnvironment int     `json:"failed_environment"`
+	FailedInput       int     `json:"failed_input"`
+	FailedScript      int     `json:"failed_script"`
+	ScriptFailureRate float64 `json:"script_failure_rate"`
+}
+
+func originSplit(success, failed, environment, input int) OriginSplit {
+	script := failed - environment - input
+	return OriginSplit{environment, input, script, failureRate(success, script)}
 }
 
 // Scoped dims count install types only, unless the filter names a type.
@@ -84,7 +99,8 @@ func breakdownSQL(f RunFilter, dims []breakdownDim) (string, []interface{}) {
 	toInt64(uniqExactIf(r_app, r_outcome = 'failed')),
 	arrayStringConcat(topKIf(5)(r_app, r_outcome = 'failed'), ', '),
 	toInt64(sumIf(dateDiff('second', r_started, r_end), r_outcome = 'success' AND r_end > r_started)),
-	toInt64(countIf(r_outcome = 'success' AND r_end > r_started))`
+	toInt64(countIf(r_outcome = 'success' AND r_end > r_started)),
+	toInt64(countIf(r_outcome = 'failed' AND r_origin = 'environment')), toInt64(countIf(r_outcome = 'failed' AND r_origin = 'input'))`
 	join := "ARRAY JOIN arrayFilter(x -> tupleElement(x, 3) = 1, [" + strings.Join(tuples, ", ") + "]) AS kv"
 	return f.sql(runQuery{sel: sel, join: join, tail: "\nGROUP BY b_dim, b_val"})
 }
@@ -141,12 +157,13 @@ func (ch *CHClient) fetchBreakdown(ctx context.Context, f RunFilter, dims []brea
 	for rows.Next() {
 		var dim string
 		var r BreakdownRow
-		var runs, ok, bad, ab, nores, running, apps int64
-		if err := rows.Scan(&dim, &r.Label, &runs, &ok, &bad, &ab, &nores, &running, &apps, &r.TopApps, &r.durSum, &r.durN); err != nil {
+		var runs, ok, bad, ab, nores, running, apps, env, input int64
+		if err := rows.Scan(&dim, &r.Label, &runs, &ok, &bad, &ab, &nores, &running, &apps, &r.TopApps, &r.durSum, &r.durN, &env, &input); err != nil {
 			return nil, fmt.Errorf("CH breakdown scan: %w", err)
 		}
 		r.Runs, r.Success, r.Failed, r.Aborted = int(runs), int(ok), int(bad), int(ab)
 		r.NoResult, r.InProgress, r.FailedApps = int(nores), int(running), int(apps)
+		r.OriginSplit = originSplit(r.Success, r.Failed, int(env), int(input))
 		raw = append(raw, dimRow{dim, r})
 	}
 	if err := rows.Err(); err != nil {
@@ -167,13 +184,14 @@ type RunSummary struct {
 	SuccessRate float64 `json:"success_rate"`
 	AppsFailing int     `json:"apps_failing"`
 	AvgDuration float64 `json:"avg_duration"`
+	OriginSplit
 }
 
 func summaryFrom(all BreakdownRow) RunSummary {
 	s := RunSummary{
 		Runs: all.Runs, Success: all.Success, Failed: all.Failed, Aborted: all.Aborted,
 		NoResult: all.NoResult, InProgress: all.InProgress, AppsFailing: all.FailedApps,
-		FailureRate: failureRate(all.Success, all.Failed),
+		FailureRate: failureRate(all.Success, all.Failed), OriginSplit: all.OriginSplit,
 	}
 	if all.Success+all.Failed > 0 {
 		s.SuccessRate = 100 - s.FailureRate
@@ -191,6 +209,7 @@ type Cause struct {
 	Message         string      `json:"message"`
 	ExampleMessage  string      `json:"example_message,omitempty"`
 	Category        string      `json:"category"`
+	Origin          string      `json:"origin"`
 	ExitCode        int         `json:"exit_code"`
 	ExitDescription string      `json:"exit_description"`
 	Failures        int         `json:"failures"`
@@ -211,7 +230,8 @@ const causeSelect = `r_cause AS c_key, any(r_cause_kind), arrayElement(topK(1)(r
 	toInt64(arrayElement(topK(1)(r_exit), 1)), toInt64(count()) AS c_failures, toInt64(uniqExact(r_app)),
 	arrayStringConcat(topK(5)(r_app), ','), toInt64(uniqExact(r_setup)),
 	toInt64(toUnixTimestamp64Milli(min(r_end))), toInt64(toUnixTimestamp64Milli(max(r_end))),
-	arrayStringConcat(arrayMap(x -> tupleElement(x, 2), arraySlice(arrayReverseSort(groupArray(tuple(r_end, run_id))), 1, 3)), ',')`
+	arrayStringConcat(arrayMap(x -> tupleElement(x, 2), arraySlice(arrayReverseSort(groupArray(tuple(r_end, run_id))), 1, 3)), ','),
+	arrayElement(topK(1)(r_origin), 1)`
 
 func causesSQL(f RunFilter, limit int) (string, []interface{}) {
 	return f.sql(runQuery{sel: causeSelect, where: "r_outcome = 'failed'",
@@ -276,7 +296,7 @@ func (ch *CHClient) FetchCauses(ctx context.Context, f RunFilter, limit int, ful
 		var exit, n, apps, setups, lastMs int64
 		var topApps, examples string
 		if err := rows.Scan(&c.Key, &c.Kind, &c.Category, &exit, &n, &apps, &topApps, &setups,
-			&c.firstMs, &lastMs, &examples); err != nil {
+			&c.firstMs, &lastMs, &examples, &c.Origin); err != nil {
 			rows.Close()
 			return nil, fmt.Errorf("CH causes scan: %w", err)
 		}
@@ -370,27 +390,31 @@ func attachExamples(causes []Cause, recs []RunRecord, full bool) {
 
 // AppErrorStat is one application's runs and how they failed.
 type AppErrorStat struct {
-	App           string  `json:"app"`
-	Type          string  `json:"type"`
-	Runs          int     `json:"runs"`
-	Success       int     `json:"success"`
-	Failed        int     `json:"failed"`
-	Aborted       int     `json:"aborted"`
-	NoResult      int     `json:"no_result"`
-	InProgress    int     `json:"in_progress"`
-	FailureRate   float64 `json:"failure_rate"`
-	SetupsFailed  int     `json:"setups_failed"`
-	TopCause      string  `json:"top_cause,omitempty"`
-	TopCauseKind  string  `json:"top_cause_kind,omitempty"`
-	TopCauseText  string  `json:"top_cause_message,omitempty"`
-	TopExitCode   int     `json:"top_exit_code,omitempty"`
-	TopCategory   string  `json:"top_category,omitempty"`
-	LastFailure   string  `json:"last_failure,omitempty"`
-	LastSuccess   string  `json:"last_success,omitempty"`
-	FailingNow    bool    `json:"failing_now"`
-	LastFailureID string  `json:"last_failure_id,omitempty"`
-	lastFailMs    int64
-	lastOkMs      int64
+	App          string  `json:"app"`
+	Type         string  `json:"type"`
+	Runs         int     `json:"runs"`
+	Success      int     `json:"success"`
+	Failed       int     `json:"failed"`
+	Aborted      int     `json:"aborted"`
+	NoResult     int     `json:"no_result"`
+	InProgress   int     `json:"in_progress"`
+	FailureRate  float64 `json:"failure_rate"`
+	SetupsFailed int     `json:"setups_failed"`
+	OriginSplit
+	// Fails on the environment far more often than the other apps, so the cause may be the script after all.
+	EnvironmentHeavy bool   `json:"environment_heavy,omitempty"`
+	TopCause         string `json:"top_cause,omitempty"`
+	TopCauseKind     string `json:"top_cause_kind,omitempty"`
+	TopCauseText     string `json:"top_cause_message,omitempty"`
+	TopExitCode      int    `json:"top_exit_code,omitempty"`
+	TopCategory      string `json:"top_category,omitempty"`
+	LastFailure      string `json:"last_failure,omitempty"`
+	LastSuccess      string `json:"last_success,omitempty"`
+	FailingNow       bool   `json:"failing_now"`
+	LastFailureID    string `json:"last_failure_id,omitempty"`
+	envSetups        int
+	lastFailMs       int64
+	lastOkMs         int64
 }
 
 const appSelect = `r_app AS a_app, arrayElement(topK(1)(r_type), 1), toInt64(count()) AS a_runs,
@@ -403,7 +427,9 @@ const appSelect = `r_app AS a_app, arrayElement(topK(1)(r_type), 1), toInt64(cou
 	arrayElement(topKIf(1)(r_cat, r_outcome = 'failed'), 1),
 	toInt64(toUnixTimestamp64Milli(maxIf(r_end, r_outcome = 'failed'))),
 	toInt64(toUnixTimestamp64Milli(maxIf(r_end, r_outcome = 'success'))),
-	argMaxIf(run_id, r_end, r_outcome = 'failed')`
+	argMaxIf(run_id, r_end, r_outcome = 'failed'),
+	toInt64(countIf(r_outcome = 'failed' AND r_origin = 'environment')), toInt64(countIf(r_outcome = 'failed' AND r_origin = 'input')),
+	toInt64(uniqExactIf(r_setup, r_outcome = 'failed' AND r_origin = 'environment'))`
 
 func appStatsSQL(f RunFilter, onlyFailing bool, limit int) (string, []interface{}) {
 	tail := "\nGROUP BY a_app"
@@ -428,18 +454,40 @@ func (ch *CHClient) FetchAppStats(ctx context.Context, f RunFilter, onlyFailing 
 	out := []AppErrorStat{}
 	for rows.Next() {
 		var a AppErrorStat
-		var runs, ok, bad, ab, nores, running, setups, exit int64
+		var runs, ok, bad, ab, nores, running, setups, exit, env, input, envSetups int64
 		var cause string
 		if err := rows.Scan(&a.App, &a.Type, &runs, &ok, &bad, &ab, &nores, &running, &setups,
-			&cause, &exit, &a.TopCategory, &a.lastFailMs, &a.lastOkMs, &a.LastFailureID); err != nil {
+			&cause, &exit, &a.TopCategory, &a.lastFailMs, &a.lastOkMs, &a.LastFailureID,
+			&env, &input, &envSetups); err != nil {
 			return nil, fmt.Errorf("CH app stats scan: %w", err)
 		}
 		a.Runs, a.Success, a.Failed, a.Aborted = int(runs), int(ok), int(bad), int(ab)
 		a.NoResult, a.InProgress, a.SetupsFailed, a.TopExitCode = int(nores), int(running), int(setups), int(exit)
+		a.OriginSplit, a.envSetups = originSplit(a.Success, a.Failed, int(env), int(input)), int(envSetups)
 		a.finish(cause)
 		out = append(out, a)
 	}
+	markEnvironmentHeavy(out)
 	return out, rows.Err()
+}
+
+// markEnvironmentHeavy flags apps whose runs fail on the environment three times
+// as often as the other apps' do. A host does not know which app it runs.
+func markEnvironmentHeavy(apps []AppErrorStat) {
+	env, finished := 0, 0
+	for _, a := range apps {
+		env += a.FailedEnvironment
+		finished += a.Success + a.Failed
+	}
+	for i := range apps {
+		a := &apps[i]
+		own := a.Success + a.Failed
+		if a.FailedEnvironment < 5 || a.envSetups < 3 || finished <= own {
+			continue
+		}
+		others := float64(env-a.FailedEnvironment) / float64(finished-own)
+		a.EnvironmentHeavy = float64(a.FailedEnvironment)/float64(own) >= 3*others
+	}
 }
 
 func (a *AppErrorStat) finish(kindKey string) {

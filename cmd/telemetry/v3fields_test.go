@@ -11,6 +11,7 @@ func TestValidateV3Fields(t *testing.T) {
 		ErrorStep:      "Setting up Grafana Repository",
 		ErrorPhase:     "Container",
 		FailedFunction: "setup_uv",
+		ErrorOrigin:    "Environment",
 	}
 	if err := validate(&in); err != nil {
 		t.Fatal(err)
@@ -18,13 +19,13 @@ func TestValidateV3Fields(t *testing.T) {
 	if len(in.ErrorMessage) != 300 || !strings.HasPrefix(in.ErrorMessage, "Failed to reach 192.x.x.x retrying ") {
 		t.Errorf("error_message = %q (%d bytes)", in.ErrorMessage[:40], len(in.ErrorMessage))
 	}
-	if in.ErrorPhase != "container" || in.ErrorStep != "Setting up Grafana Repository" || in.FailedFunction != "setup_uv" {
+	if in.ErrorPhase != "container" || in.ErrorStep != "Setting up Grafana Repository" || in.FailedFunction != "setup_uv" || in.ErrorOrigin != originEnvironment {
 		t.Errorf("phase=%q step=%q func=%q", in.ErrorPhase, in.ErrorStep, in.FailedFunction)
 	}
 
-	in = TelemetryIn{RandomID: "r", Type: "lxc", NSAPP: "x", Status: "failed", ErrorPhase: "guest"}
-	if err := validate(&in); err != nil || in.ErrorPhase != "" {
-		t.Errorf("unknown phase: err=%v phase=%q", err, in.ErrorPhase)
+	in = TelemetryIn{RandomID: "r", Type: "lxc", NSAPP: "x", Status: "failed", ErrorPhase: "guest", ErrorOrigin: "user"}
+	if err := validate(&in); err != nil || in.ErrorPhase != "" || in.ErrorOrigin != "" {
+		t.Errorf("unknown phase and origin: err=%v phase=%q origin=%q", err, in.ErrorPhase, in.ErrorOrigin)
 	}
 }
 
@@ -49,6 +50,7 @@ bad "quote" here",
     "error_step": "Setting up Grafana Repository",
     "error_phase": "container",
     "failed_function": "setup_grafana",
+    "error_origin": "script",
     "error_category": "network"
 }`
 	in, err := rescueBrokenJSON([]byte(raw))
@@ -56,7 +58,7 @@ bad "quote" here",
 		t.Fatal(err)
 	}
 	if in.ErrorMessage != `Failed to download "GPG" key` || in.ErrorStep != "Setting up Grafana Repository" ||
-		in.ErrorPhase != "container" || in.FailedFunction != "setup_grafana" {
+		in.ErrorPhase != "container" || in.FailedFunction != "setup_grafana" || in.ErrorOrigin != originScript {
 		t.Errorf("got message=%q step=%q phase=%q func=%q", in.ErrorMessage, in.ErrorStep, in.ErrorPhase, in.FailedFunction)
 	}
 	if !strings.HasSuffix(in.Error, `bad "quote" here`) {
