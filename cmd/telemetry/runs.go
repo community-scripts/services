@@ -32,6 +32,23 @@ func abortRowSQL() string {
 		" OR exit_code IN (129,130) OR (payload_version < 3 AND (" + strings.Join(words, " OR ") + ")))))"
 }
 
+// Whose failure it was. The engine says so since late 2026; for older rows only
+// codes and facts that name the host or its network count, the rest is the script's.
+const (
+	originEnvironment = "environment"
+	originInput       = "input"
+	originScript      = "script"
+)
+
+const originRowSQL = "multiIf(error_origin != '', toString(error_origin)," +
+	" exit_code = 64, 'input'," +
+	" exit_code IN (118,121), 'environment'," +
+	" error_phase != 'container' AND exit_code IN (105,106,107,108,116,119,120,210,212,213,214,217,219,224,228,229,231), 'environment'," +
+	" error_phase != 'container' AND exit_code IN (205,206,207), 'input'," +
+	" position(error, 'Container network: gateway') > 0 AND match(error, 'no connection out|resolves no names|gateway none'), 'environment'," +
+	" exit_code IN (6,7) AND error_phase != 'container' AND positionCaseInsensitive(error, 'base packages') > 0, 'environment'," +
+	" 'script')"
+
 const rowCommandSQL = `if(failed_command != '', failed_command, extract(error, 'at line [0-9]+: ([^\n|]{1,200})'))`
 
 // Aliases must never equal a column name, or ClickHouse nests the aggregates.
@@ -81,6 +98,7 @@ func runColumns(full, traces bool) []string {
 		"argMaxIf(toUInt8(" + abortRowSQL() + "), created, " + rowTerminal + ") AS r_abort",
 		"argMaxIf(exit_code, created, " + rowTerminal + ") AS r_exit",
 		"argMaxIf(error_category, created, " + rowFailure + ") AS r_cat",
+		"argMaxIf(" + originRowSQL + ", created, " + rowFailure + ") AS r_origin",
 		"argMaxIf(error_message, created, " + rowFailure + ") AS r_msg",
 		"argMaxIf(error_step, created, " + rowFailure + ") AS r_step",
 		"toString(argMaxIf(error_phase, created, " + rowFailure + ")) AS r_phase",
@@ -145,6 +163,7 @@ type RunFilter struct {
 	Status      string
 	ExitCode    *int
 	Category    string
+	Origin      string
 	Message     string
 	Cause       string
 	ExecutionID string
@@ -231,6 +250,9 @@ func (f RunFilter) runWhere() (string, []interface{}) {
 	if f.Category != "" {
 		add("r_cat = ?", f.Category)
 	}
+	if f.Origin != "" {
+		add("r_outcome = 'failed' AND r_origin = ?", f.Origin)
+	}
 	if f.Message != "" && f.Traces {
 		add("r_msg = ?", f.Message)
 	}
@@ -293,6 +315,7 @@ func (f RunFilter) cacheKey(prefix string) string {
 		set("exit_code", strconv.Itoa(*f.ExitCode))
 	}
 	set("category", f.Category)
+	set("origin", f.Origin)
 	set("message", f.Message)
 	set("cause", f.Cause)
 	set("execution_id", f.ExecutionID)
@@ -338,7 +361,7 @@ const runDetailCols = `run_id, r_eid, r_rid, r_app, r_type, r_method, r_os, r_os
 	r_cpu_vendor, r_cpu_model, r_gpu_vendor, r_gpu_model, r_gpu_pass, r_ram_speed, r_arch,
 	r_kernel, r_appver, r_migrated, toInt64(r_arm), toInt64(r_dur), toInt64(r_pver),
 	r_outcome, r_stage, toInt64(r_exit), r_cat, r_msg, r_step, r_phase, r_func, r_cmd, toInt64(r_line),
-	r_error, r_cause, r_cause_kind,
+	r_error, r_cause, r_cause_kind, r_origin,
 	toInt64(toUnixTimestamp64Milli(r_started)), toInt64(toUnixTimestamp64Milli(r_last_seen)),
 	if(r_real_n > 0, toInt64(toUnixTimestamp64Milli(r_term_at)), toInt64(0)),
 	if(r_stage != '', toInt64(toUnixTimestamp64Milli(r_stage_at)), toInt64(0))`
@@ -354,7 +377,7 @@ type runRow struct {
 	exit                                                                    int64
 	cat, msg, step, phase, fn, cmd                                          string
 	line                                                                    int64
-	errText, cause, causeKind                                               string
+	errText, cause, causeKind, origin                                       string
 	startedMs, lastSeenMs, termMs, stageMs                                  int64
 }
 
@@ -364,7 +387,7 @@ func (r *runRow) dest() []interface{} {
 		&r.cpuVendor, &r.cpuModel, &r.gpuVendor, &r.gpuModel, &r.gpuPass, &r.ramSpeed, &r.arch,
 		&r.kernel, &r.appVer, &r.migrated, &r.arm, &r.dur, &r.pver,
 		&r.outcome, &r.stage, &r.exit, &r.cat, &r.msg, &r.step, &r.phase, &r.fn, &r.cmd, &r.line,
-		&r.errText, &r.cause, &r.causeKind,
+		&r.errText, &r.cause, &r.causeKind, &r.origin,
 		&r.startedMs, &r.lastSeenMs, &r.termMs, &r.stageMs}
 }
 
@@ -440,6 +463,7 @@ func (r runRow) record(now time.Time) RunRecord {
 		}
 		if r.outcome == outcomeFailed {
 			out.Cause, out.CauseKind = r.cause, r.causeKind
+			out.ErrorOrigin = r.origin
 		}
 	case outcomeUnknown:
 		out.Reason = "no result"

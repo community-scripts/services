@@ -178,6 +178,7 @@ type TelemetryIn struct {
 	ErrorStep      string `json:"error_step,omitempty"`
 	ErrorPhase     string `json:"error_phase,omitempty"`
 	FailedFunction string `json:"failed_function,omitempty"`
+	ErrorOrigin    string `json:"error_origin,omitempty"` // "environment" | "input" | "script" | ""
 }
 
 // TelemetryOut is the output shape for telemetry records
@@ -235,6 +236,7 @@ type TelemetryOut struct {
 	ErrorStep      string `json:"error_step,omitempty"`
 	ErrorPhase     string `json:"error_phase,omitempty"`
 	FailedFunction string `json:"failed_function,omitempty"`
+	ErrorOrigin    string `json:"error_origin,omitempty"` // "environment" | "input" | "script" | ""
 	MigratedFrom   string `json:"migrated_from,omitempty"`
 }
 
@@ -674,6 +676,8 @@ var (
 
 	// Allowed values for 'cpu_vendor' field
 	allowedCPUVendor = map[string]bool{"intel": true, "amd": true, "arm": true, "apple": true, "qualcomm": true, "unknown": true, "": true}
+
+	allowedErrorOrigin = map[string]bool{originEnvironment: true, originInput: true, originScript: true}
 
 	// Allowed values for 'error_category' field
 	allowedErrorCategory = map[string]bool{
@@ -1183,6 +1187,7 @@ func rescueBrokenJSON(raw []byte) (TelemetryIn, error) {
 	in.KernelVersion = strField("kernel_version")
 	in.AppVersion = strField("app_version")
 	in.ErrorPhase = strField("error_phase")
+	in.ErrorOrigin = strField("error_origin")
 	in.FailedFunction = strField("failed_function")
 	in.ErrorMessage = escapedStrField(s, "error_message")
 	in.ErrorStep = escapedStrField(s, "error_step")
@@ -1210,7 +1215,7 @@ func rescueBrokenJSON(raw []byte) (TelemetryIn, error) {
 		valueStart := eloc[1]
 		// Find the boundary: the next known field after "error"
 		// Pattern in the JSON: ...error content...",\n    "error_category": "..."
-		boundaryFields := []string{"error_category", "error_message", "error_step", "error_phase", "failed_function",
+		boundaryFields := []string{"error_category", "error_origin", "error_message", "error_step", "error_phase", "failed_function",
 			"install_duration", "cpu_vendor", "gpu_vendor", "ram_speed", "repo_source"}
 		endPos := -1
 		for _, field := range boundaryFields {
@@ -1372,6 +1377,11 @@ func validate(in *TelemetryIn) error {
 		log.Printf("[WARN] unknown error_phase %q from nsapp=%s, dropping it", in.ErrorPhase, in.NSAPP)
 		in.ErrorPhase = ""
 	}
+	in.ErrorOrigin = strings.ToLower(sanitizeShort(in.ErrorOrigin, 16))
+	if in.ErrorOrigin != "" && !allowedErrorOrigin[in.ErrorOrigin] {
+		log.Printf("[WARN] unknown error_origin %q from nsapp=%s, dropping it", in.ErrorOrigin, in.NSAPP)
+		in.ErrorOrigin = ""
+	}
 	// A version the server has never heard of is more likely a typo or a probe
 	// than a client from the future.
 	if in.PayloadVersion < 0 || in.PayloadVersion > 1000 {
@@ -1516,7 +1526,7 @@ func classifyIngest(in *TelemetryIn, verbose bool) {
 		in.Status = "success"
 		in.Error = ""
 		in.ErrorCategory = ""
-		in.ErrorMessage, in.ErrorPhase, in.FailedFunction = "", "", ""
+		in.ErrorMessage, in.ErrorPhase, in.FailedFunction, in.ErrorOrigin = "", "", "", ""
 		if verbose {
 			log.Printf("auto-reclassified exit_code=0 as success: nsapp=%s", in.NSAPP)
 		}
@@ -2302,6 +2312,7 @@ func main() {
 			ErrorMessage:    in.ErrorMessage,
 			ErrorStep:       in.ErrorStep,
 			ErrorPhase:      in.ErrorPhase,
+			ErrorOrigin:     in.ErrorOrigin,
 			FailedFunction:  in.FailedFunction,
 		}
 

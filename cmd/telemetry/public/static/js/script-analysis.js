@@ -143,7 +143,7 @@
     return '<tr class="script-row" data-script="' + i + '">' +
       '<td class="num muted">' + (ranks[s.app] || '') + '</td>' +
       '<td class="app-cell"><button type="button" class="run-open" data-script="' + i + '">' + esc(s.app) + '</button> ' +
-      R.typeBadge(s.type) + cause + '</td>' +
+      R.typeBadge(s.type) + ' ' + R.envHeavyChip(s) + cause + '</td>' +
       '<td class="num strong">' + R.num(s.total) + '</td>' +
       '<td class="num' + muted(s.success) + '">' + R.num(s.success) + '</td>' +
       '<td class="num' + (s.failed ? ' bad' : ' muted') + '">' + R.num(s.failed) + '</td>' +
@@ -275,6 +275,7 @@
       stat('Runs', R.num(d.total)) +
       stat('Success rate', finished ? R.pct(d.success_rate) : 'none finished', 'ok') +
       stat('Failed', R.num(d.failed), 'bad') +
+      (d.failed_environment + d.failed_input ? stat('Script failure rate', R.pct(d.script_failure_rate), 'bad') : '') +
       stat('Aborted', R.num(d.aborted), 'abort') +
       stat('No result', R.num(d.no_result), 'silent') +
       stat('Running', R.num(d.in_progress)) +

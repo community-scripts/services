@@ -40,7 +40,7 @@ type fakeRun struct {
 	os, osVer, pve, platform, source, slug, method          string
 	cores, ram, disk, ct, dur, pver                         int
 	cpuVendor, cpuModel, gpuVendor, gpuModel, gpuPass, ram2 string
-	arch, kernel, appVer                                    string
+	arch, kernel, appVer, origin                            string
 }
 
 func (r fakeRun) startedAt(now time.Time) time.Time { return now.Add(-r.started) }
@@ -80,6 +80,13 @@ func (r fakeRun) cause(q string) (kind, key string) {
 
 func (r fakeRun) setup() string {
 	return strings.Join([]string{r.cpuModel, r.gpuModel, r.ram2, r.pve, r.kernel}, "|")
+}
+
+func (r fakeRun) whose() string {
+	if r.origin == "" {
+		return originScript
+	}
+	return r.origin
 }
 
 func (r fakeRun) install() bool { return r.typ != "pve" && r.typ != "addon" && r.typ != "tool" }
@@ -140,6 +147,9 @@ func fakeRuns() []fakeRun {
 			r.exit, r.cat, r.msg, r.step, r.phase, r.fn = 239, "dependency", "npm ERR! code ENOSPC", "Building Immich", "container", "setup_nodejs"
 			r.cmd, r.line, r.cores, r.ram, r.disk = "$STD npm ci", 132, 4, 6144, 20
 			r.errText = "exit_code=239 | npm/Node.js: Unexpected runtime error | step: Building Immich | in setup_nodejs | at line 132: $STD npm ci\n---\nnpm ERR! code ENOSPC\nnpm ERR! syscall write\nnpm ERR! errno -28"
+			if i == 0 {
+				r.origin = originEnvironment
+			}
 			r.cpuModel, r.gpuModel = []string{"Intel N100", "AMD Ryzen 5 5600G", "Intel i5-12500"}[i], []string{"", "AMD Cezanne", "Intel UHD 770"}[i]
 		}))
 	}
@@ -459,7 +469,7 @@ func (f *fakeCH) detailRow(r fakeRun, q string) []driver.Value {
 		"r_migrated": "", "r_arm": int64(0), "r_dur": int64(r.dur), "r_pver": int64(r.pver),
 		"r_outcome": r.outcome, "r_stage": stage, "r_exit": int64(r.exit), "r_cat": r.cat, "r_msg": r.msg,
 		"r_step": r.step, "r_phase": r.phase, "r_func": r.fn, "r_cmd": r.cmd, "r_line": int64(r.line),
-		"r_error": r.errText, "r_cause": key, "r_cause_kind": kind,
+		"r_error": r.errText, "r_cause": key, "r_cause_kind": kind, "r_origin": r.whose(),
 		"r_started": ms(r.startedAt(now)), "r_last_seen": ms(last), "r_term_at": term, "r_stage_at": ms(stageAt),
 	}
 	var row []driver.Value
@@ -479,8 +489,8 @@ var dimNameRe = regexp.MustCompile(`tuple\('([a-z]+)'`)
 func (f *fakeCH) breakdownRows(q string, args []driver.NamedValue) [][]driver.Value {
 	now := f.now
 	type acc struct {
-		runs, ok, bad, ab, nores, running, durSum, durN int64
-		apps                                            map[string]int
+		runs, ok, bad, ab, nores, running, durSum, durN, env, input int64
+		apps                                                        map[string]int
 	}
 	groups := map[[2]string]*acc{}
 	value := func(dim string, r fakeRun) (string, bool) {
@@ -539,6 +549,12 @@ func (f *fakeCH) breakdownRows(q string, args []driver.NamedValue) [][]driver.Va
 			case outcomeFailed:
 				a.bad++
 				a.apps[r.app]++
+				switch r.whose() {
+				case originEnvironment:
+					a.env++
+				case originInput:
+					a.input++
+				}
 			case outcomeAborted:
 				a.ab++
 			case outcomeUnknown:
@@ -556,7 +572,7 @@ func (f *fakeCH) breakdownRows(q string, args []driver.NamedValue) [][]driver.Va
 		}
 		sort.Strings(top)
 		out = append(out, []driver.Value{k[0], k[1], a.runs, a.ok, a.bad, a.ab, a.nores, a.running,
-			int64(len(a.apps)), strings.Join(top, ", "), a.durSum, a.durN})
+			int64(len(a.apps)), strings.Join(top, ", "), a.durSum, a.durN, a.env, a.input})
 	}
 	return out
 }
@@ -604,7 +620,7 @@ func (f *fakeCH) causeRows(q string, args []driver.NamedValue) [][]driver.Value 
 		}
 		sort.Strings(names)
 		out = append(out, []driver.Value{key, g.kind, g.cat, int64(g.exit), int64(len(g.runs)), int64(len(apps)),
-			strings.Join(names, ","), int64(len(setups)), ms(first), ms(last), strings.Join(ids, ",")})
+			strings.Join(names, ","), int64(len(setups)), ms(first), ms(last), strings.Join(ids, ","), g.runs[len(g.runs)-1].whose()})
 	}
 	return out
 }
@@ -614,7 +630,8 @@ func (f *fakeCH) appRows(q string, args []driver.NamedValue) [][]driver.Value {
 	type acc struct {
 		typ                               string
 		runs, ok, bad, ab, nores, running int64
-		setups                            map[string]bool
+		env, input                        int64
+		setups, envSetups                 map[string]bool
 		causes                            map[string]int
 		exit                              int
 		cat, lastFailID                   string
@@ -624,7 +641,7 @@ func (f *fakeCH) appRows(q string, args []driver.NamedValue) [][]driver.Value {
 	for _, r := range f.matching(q, args) {
 		a := groups[r.app]
 		if a == nil {
-			a = &acc{typ: r.typ, setups: map[string]bool{}, causes: map[string]int{}}
+			a = &acc{typ: r.typ, setups: map[string]bool{}, envSetups: map[string]bool{}, causes: map[string]int{}}
 			groups[r.app] = a
 		}
 		a.runs++
@@ -638,6 +655,13 @@ func (f *fakeCH) appRows(q string, args []driver.NamedValue) [][]driver.Value {
 			a.bad++
 			kind, key := r.cause(q)
 			a.setups[r.setup()] = true
+			switch r.whose() {
+			case originEnvironment:
+				a.env++
+				a.envSetups[r.setup()] = true
+			case originInput:
+				a.input++
+			}
 			a.causes[kind+":"+key]++
 			a.exit, a.cat = r.exit, r.cat
 			if r.endAt(now).After(a.lastFail) {
@@ -663,7 +687,8 @@ func (f *fakeCH) appRows(q string, args []driver.NamedValue) [][]driver.Value {
 			}
 		}
 		out = append(out, []driver.Value{app, a.typ, a.runs, a.ok, a.bad, a.ab, a.nores, a.running,
-			int64(len(a.setups)), top, int64(a.exit), a.cat, ms(a.lastFail), ms(a.lastOk), a.lastFailID})
+			int64(len(a.setups)), top, int64(a.exit), a.cat, ms(a.lastFail), ms(a.lastOk), a.lastFailID,
+			a.env, a.input, int64(len(a.envSetups))})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i][2].(int64) > out[j][2].(int64) })
 	return out

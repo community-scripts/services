@@ -167,6 +167,7 @@ The run endpoints share these filters: `days` (1 to 365), `repo` (`ProxmoxVE`,
 - `/api/records` also takes `status` (`success`, `failed`, `aborted`, `unknown`,
   `in_progress`, or a stage: `installing`, `validation`, `configuring`), `cause`
   (a cause `key`), `message` (exact error message), `exit_code`, `category`,
+  `origin` (`environment`, `input`, `script`),
   `execution_id`, `random_id`, `search` (part of the app name), `os`, `page`,
   `limit` (up to 100) and `sort` (`created`, `nsapp`, `status`, `os_type`,
   `type`, `method`, `exit_code`, `duration`; prefix `-` for descending). `type`
@@ -180,6 +181,13 @@ The run endpoints share these filters: `days` (1 to 365), `repo` (`ProxmoxVE`,
   combinations), `first_seen`, `last_seen`, `last_24h`, `prev_24h`, `trend` and up
   to three `examples` (execution IDs). `examples=full` adds `example_runs`;
   `limit` goes up to 200.
+- `error_origin` says whose failure a run was: `environment` (the host or its
+  network), `input` (a missing or refused setting) or `script` (the script or its
+  upstream). The engine sends it; for older runs it follows from exit code and
+  trace, and what is not certain counts as `script`. Summaries and apps carry
+  `failed_environment`, `failed_input`, `failed_script` and `script_failure_rate`
+  next to `failure_rate`. `environment_heavy` marks an app that fails on the
+  environment three times as often as the others, which points back at the script.
 - `/api/app-errors` lists apps with a failure: runs per outcome, `failure_rate`,
   `setups_failed`, `top_cause`, `last_failure`, `last_success` and `failing_now`
   (last failure newer than the last success). `limit` goes up to 500.

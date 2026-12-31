@@ -223,6 +223,7 @@ type ErrorRecord struct {
 	ExitCode        int    `json:"exit_code"`
 	Error           string `json:"error"`
 	ErrorCategory   string `json:"error_category"`
+	ErrorOrigin     string `json:"error_origin,omitempty"`
 	OsType          string `json:"os_type"`
 	OsVersion       string `json:"os_version"`
 	PveVer          string `json:"pve_version,omitempty"`
@@ -279,6 +280,8 @@ type ScriptStat struct {
 	LastSuccess      string  `json:"last_success,omitempty"`
 	FailingNow       bool    `json:"failing_now"`
 	SetupsFailed     int     `json:"setups_failed"`
+	EnvironmentHeavy bool    `json:"environment_heavy,omitempty"`
+	OriginSplit
 }
 
 type RecentScript struct {
@@ -306,20 +309,21 @@ type TelemetryRecord struct {
 
 // ScriptDetailData is one script's runs: outcomes over time, causes, platforms and recent runs.
 type ScriptDetailData struct {
-	App            string                    `json:"app"`
-	Type           string                    `json:"type"`
-	Days           int                       `json:"days"`
-	Bucket         string                    `json:"bucket"`
-	Total          int                       `json:"total"`
-	Success        int                       `json:"success"`
-	Failed         int                       `json:"failed"`
-	Aborted        int                       `json:"aborted"`
-	NoResult       int                       `json:"no_result"`
-	InProgress     int                       `json:"in_progress"`
-	SuccessRate    float64                   `json:"success_rate"`
-	FailureRate    float64                   `json:"failure_rate"`
-	AvgDuration    float64                   `json:"avg_duration"` // seconds, successful runs
-	SetupsFailed   int                       `json:"setups_failed"`
+	App          string  `json:"app"`
+	Type         string  `json:"type"`
+	Days         int     `json:"days"`
+	Bucket       string  `json:"bucket"`
+	Total        int     `json:"total"`
+	Success      int     `json:"success"`
+	Failed       int     `json:"failed"`
+	Aborted      int     `json:"aborted"`
+	NoResult     int     `json:"no_result"`
+	InProgress   int     `json:"in_progress"`
+	SuccessRate  float64 `json:"success_rate"`
+	FailureRate  float64 `json:"failure_rate"`
+	AvgDuration  float64 `json:"avg_duration"` // seconds, successful runs
+	SetupsFailed int     `json:"setups_failed"`
+	OriginSplit
 	LastFailure    string                    `json:"last_failure,omitempty"`
 	LastSuccess    string                    `json:"last_success,omitempty"`
 	FailingNow     bool                      `json:"failing_now"`

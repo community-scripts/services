@@ -76,6 +76,7 @@
     $('summary').innerHTML =
       card('Failed runs', R.num(s.failed), 'of ' + R.num(finished) + ' finished runs', 'bad') +
       card('Failure rate', finished ? R.pct(s.failure_rate) : 'No data', 'failed divided by finished runs', 'bad') +
+      card('Script failure rate', finished ? R.pct(s.script_failure_rate) : 'No data', 'without ' + R.num(s.failed_environment) + ' environment and ' + R.num(s.failed_input) + ' input failures', 'bad') +
       card('No result', R.num(s.no_result), 'stopped reporting before a result', 'silent') +
       card('Still running', R.num(s.in_progress), 'no result yet', '') +
       card('Apps failing', R.num(s.apps_failing), 'with at least one failed run', '');
@@ -99,6 +100,7 @@
   function causeRow(c, i) {
     const meta = [];
     if (c.category) meta.push('<span class="cat">' + esc(c.category) + '</span>');
+    if (R.originChip(c.origin)) meta.push(R.originChip(c.origin));
     if (c.exit_code) meta.push('<span class="exit" title="' + esc(c.exit_description) + '">exit ' + c.exit_code + '</span>');
     if (c.top_apps && c.top_apps.length) meta.push(esc(c.top_apps.join(', ')));
     const example = c.example_message ? '<div class="cause-example">Example: ' + esc(c.example_message) + '</div>' : '';
@@ -130,7 +132,7 @@
   function renderApps() {
     const all = (data && data.apps) || [];
     $('appsNote').textContent = 'Failing now means the last failure is newer than the last success. Rates are shown for every app; the dashboard ranks only apps with at least ' +
-      ((data && data.min_runs) || 0) + ' finished runs.';
+      ((data && data.min_runs) || 0) + ' finished runs. The script rate leaves out failures of the host, its network or a missing setting.';
     const list = sorted(all.filter(function (a) { return matches(a.app + ' ' + (a.top_cause_message || '')); }), state.asort);
     let html = '';
     let found = false;
@@ -138,19 +140,20 @@
       const i = all.indexOf(a);
       const now = a.failing_now ? ' <span class="chip chip-failed">Failing now</span>' : '';
       html += '<tr class="open-row' + (isOpen('app', a.app) ? ' is-open' : '') + '" data-open="app" data-idx="' + i + '">' +
-        '<td class="nowrap"><button type="button" class="row-toggle" aria-expanded="' + isOpen('app', a.app) + '">' + esc(a.app) + '</button> ' + R.typeBadge(a.type) + now + '</td>' +
+        '<td class="nowrap"><button type="button" class="row-toggle" aria-expanded="' + isOpen('app', a.app) + '">' + esc(a.app) + '</button> ' + R.typeBadge(a.type) + now + ' ' + R.envHeavyChip(a) + '</td>' +
         '<td class="num">' + R.num(a.runs) + '</td><td class="num bad strong">' + R.num(a.failed) + '</td>' +
         '<td class="num ' + (a.failure_rate >= 30 ? 'bad' : a.failure_rate >= 15 ? 'warn' : '') + '">' + R.pct(a.failure_rate) + '</td>' +
+        '<td class="num" title="' + R.num(a.failed_script) + ' script, ' + R.num(a.failed_environment) + ' environment, ' + R.num(a.failed_input) + ' input">' + R.pct(a.script_failure_rate) + '</td>' +
         '<td class="num">' + R.num(a.setups_failed) + '</td>' +
         '<td class="top-cause' + (a.top_cause_kind === 'command' ? ' is-code' : '') + '" title="' + esc(a.top_cause_message) + '">' + esc(a.top_cause_message || '') + '</td>' +
         '<td class="nowrap" title="' + esc(R.dateTime(a.last_failure)) + '">' + esc(R.ago(a.last_failure)) + '</td>' +
         '<td class="nowrap" title="' + esc(R.dateTime(a.last_success)) + '">' + (a.last_success ? esc(R.ago(a.last_success)) : '<span class="muted">none in period</span>') + '</td></tr>';
-      if (isOpen('app', a.app)) { html += drillRow(8); found = true; }
+      if (isOpen('app', a.app)) { html += drillRow(9); found = true; }
     });
     if (open && open.kind === 'app' && !found) {
-      html = '<tr class="is-open"><td colspan="8"><strong>' + esc(open.value) + '</strong> <span class="muted">has no failed runs with these filters.</span></td></tr>' + drillRow(8) + html;
+      html = '<tr class="is-open"><td colspan="9"><strong>' + esc(open.value) + '</strong> <span class="muted">has no failed runs with these filters.</span></td></tr>' + drillRow(9) + html;
     }
-    $('appsBody').innerHTML = html || '<tr><td colspan="8" class="empty">' + (all.length ? 'No app matches the filter.' : 'No app failed ' + period() + '.') + '</td></tr>';
+    $('appsBody').innerHTML = html || '<tr><td colspan="9" class="empty">' + (all.length ? 'No app matches the filter.' : 'No app failed ' + period() + '.') + '</td></tr>';
   }
 
   function renderExits() {
@@ -274,7 +277,7 @@
     md += [
       'Runs: ' + R.num(a.runs) + ' (' + R.num(a.success) + ' success, ' + R.num(a.failed) + ' failed, ' + R.num(a.aborted) + ' aborted, ' +
         R.num(a.no_result) + ' no result, ' + R.num(a.in_progress) + ' in progress)',
-      'Failure rate: ' + R.pct(a.failure_rate) + ' of finished runs',
+      'Failure rate: ' + R.pct(a.failure_rate) + ' of finished runs, ' + R.pct(a.script_failure_rate) + ' without environment and input failures',
       'Distinct setups among failures: ' + R.num(a.setups_failed),
       'Top cause: ' + (a.top_cause_message || 'none'),
       'Last failure: ' + (a.last_failure || 'none') + ', last success: ' + (a.last_success || 'none') + (a.failing_now ? ' (failing now)' : ''),
